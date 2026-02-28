@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lucky Block Pro - Fixed Edition</title>
+    <style>
+        :root {
+            --gold: linear-gradient(145deg, #d4af37, #f7ef8a, #b8860b);
+            --black: #0a0a0a;
+            --marble: radial-gradient(circle, #222 0%, #000 100%);
+        }
+
+        body {
+            margin: 0; padding: 0; font-family: 'Tahoma', sans-serif;
+            background: var(--marble); color: #fff;
+            display: flex; flex-direction: column; align-items: center; min-height: 100vh;
+        }
+
+        .header {
+            width: 100%; padding: 20px; background: rgba(0,0,0,0.9);
+            border-bottom: 2px solid #d4af37; text-align: center; margin-bottom: 20px;
+        }
+
+        #balanceDisplay { font-size: 35px; color: #2ecc71; font-weight: bold; text-shadow: 0 0 10px #2ecc71; }
+
+        .game-card {
+            width: 90%; max-width: 450px; background: #111;
+            border: 2px solid #d4af37; border-radius: 20px; padding: 20px;
+            box-shadow: 0 0 30px rgba(212, 175, 55, 0.3); position: relative;
+        }
+
+        .shop { display: flex; justify-content: space-around; gap: 10px; padding: 15px 0; }
+        .shop-top { border-bottom: 1px solid #333; }
+        .shop-bottom { border-top: 1px solid #333; margin-top: 15px; }
+
+        .btn-buy {
+            background: var(--gold); border: none; padding: 12px;
+            border-radius: 10px; font-weight: bold; cursor: pointer; transition: 0.3s; flex: 1;
+        }
+        .btn-buy:hover:not(:disabled) { transform: scale(1.05); filter: brightness(1.2); }
+        .btn-buy:disabled { background: #333; color: #777; cursor: not-allowed; }
+
+        /* منطقة اللعب */
+        .play-area { height: 280px; display: flex; justify-content: center; align-items: center; }
+
+        .lucky-block {
+            width: 140px; height: 140px; background: var(--gold);
+            border: 4px solid #fff; border-radius: 15px; font-size: 80px;
+            display: none; justify-content: center; align-items: center;
+            cursor: pointer; animation: shake 0.5s infinite; box-shadow: 0 0 30px #d4af37;
+        }
+
+        @keyframes shake {
+            0% { transform: rotate(0); } 25% { transform: rotate(5deg); }
+            75% { transform: rotate(-5deg); } 100% { transform: rotate(0); }
+        }
+
+        .result-box { display: none; text-align: center; animation: pop 0.4s ease; }
+        @keyframes pop { from { transform: scale(0); } to { transform: scale(1); } }
+
+        .dance-floor { font-size: 70px; display: none; animation: dance 0.6s infinite; }
+        @keyframes dance { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.3) rotate(15deg); } }
+
+        .btn-done {
+            background: #e74c3c; color: white; border: 2px solid #fff;
+            padding: 10px 40px; border-radius: 20px; cursor: pointer; font-size: 20px; margin-top: 10px;
+        }
+
+        /* تصنيف الألوان */
+        .trash { color: #888; }
+        .normal { color: #3498db; }
+        .epic { color: #9b59b6; text-shadow: 0 0 10px #9b59b6; }
+        .mythic { color: #f1c40f; text-shadow: 0 0 25px #f1c40f; font-size: 35px; }
+
+        #msg { color: #ff4757; font-weight: bold; margin: 10px 0; min-height: 20px; }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <div id="balanceDisplay">الرصيد: 50$</div>
+    </div>
+
+    <div id="msg"></div>
+
+    <div class="game-card">
+        <div class="shop shop-top">
+            <button class="btn-buy" onclick="buyBlock(1)">لفة عادية ($1)</button>
+            <button class="btn-buy" onclick="buyBlock(10)">لفة النخبة ($10)</button>
+        </div>
+
+        <div class="play-area">
+            <div id="luckyBlock" class="lucky-block" onclick="openBlock()">؟</div>
+            
+            <div id="resultArea" class="result-box">
+                <div id="dance" class="dance-floor">🕺🎉💃</div>
+                <h1 id="itemName">اسم الغرض</h1>
+                <h2 id="itemPrice" style="color: #2ecc71;">+0$</h2>
+                <button class="btn-done" onclick="finishTurn()">تم</button>
+            </div>
+        </div>
+
+        <div class="shop shop-bottom">
+            <button class="btn-buy" onclick="buyBlock(1)">لفة عادية ($1)</button>
+            <button class="btn-buy" onclick="buyBlock(10)">لفة النخبة ($10)</button>
+        </div>
+    </div>
+
+    <script>
+        let balance = 50;
+        let isBlockPurchased = false;
+        let currentPool = [];
+
+        const allItems = [
+            { name: "جوال مكسر", val: 1, w: 100, type: "trash" },
+            { name: "كمبيوتر مكسر", val: 1, w: 90, type: "trash" },
+            { name: "سوني مكسر", val: 1, w: 80, type: "trash" },
+            { name: "جوال عادي", val: 50, w: 50, type: "normal" },
+            { name: "كمبيوتر عادي", val: 50, w: 40, type: "normal" },
+            { name: "سوني خرافي", val: 3000, w: 10, type: "epic" },
+            { name: "PC خرافي", val: 5000, w: 5, type: "epic" },
+            { name: "PC التنين الذهبي الأسطوري", val: 1000000, w: 0.1, type: "mythic" }
+        ];
+
+        function playSound(type) {
+            const ctx = new (window.AudioContext || window.webkitAudioContext)();
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.connect(g); g.connect(ctx.destination);
+            
+            if(type === 'trash') { // ضحك
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(100, ctx.currentTime);
+                osc.frequency.linearRampToValueAtTime(300, ctx.currentTime + 0.3);
+            } else if(type === 'normal') { // Easy
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(500, ctx.currentTime);
+                osc.frequency.setValueAtTime(700, ctx.currentTime + 0.1);
+            } else { // حماس
+                osc.type = 'square';
+                osc.frequency.setValueAtTime(200, ctx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(1200, ctx.currentTime + 0.5);
+            }
+            g.gain.setValueAtTime(0.1, ctx.currentTime);
+            osc.start(); osc.stop(ctx.currentTime + 0.4);
+        }
+
+        function buyBlock(price) {
+            if (isBlockPurchased) return;
+            if (balance < price) {
+                document.getElementById('msg').innerText = "رصيدك ما يكفي! العب بالعادي";
+                return;
+            }
+
+            // تنفيذ الشراء
+            balance -= price;
+            isBlockPurchased = true;
+            updateUI();
+
+            // إخفاء الأزرار وإظهار البلوك
+            document.querySelectorAll('.btn-buy').forEach(b => b.disabled = true);
+            document.getElementById('luckyBlock').style.display = 'flex';
+            document.getElementById('resultArea').style.display = 'none';
+            document.getElementById('msg').innerText = "";
+
+            // تحديد الجوائز بناءً على السعر
+            currentPool = (price === 1) ? allItems.slice(0, 5) : allItems.slice(3);
+        }
+
+        function openBlock() {
+            if (!isBlockPurchased) return;
+
+            let totalW = currentPool.reduce((s, i) => s + i.w, 0);
+            let rand = Math.random() * totalW;
+            let win;
+
+            for (let item of currentPool) {
+                if (rand < item.w) { win = item; break; }
+                rand -= item.w;
+            }
+
+            // عرض النتيجة
+            document.getElementById('luckyBlock').style.display = 'none';
+            document.getElementById('resultArea').style.display = 'block';
+            
+            const nameEl = document.getElementById('itemName');
+            nameEl.innerText = win.name;
+            nameEl.className = win.type;
+            document.getElementById('itemPrice').innerText = "+" + win.val + "$";
+
+            balance += win.val;
+            updateUI();
+
+            // الأصوات والرقص
+            if (win.type === 'trash') {
+                playSound('trash');
+                document.getElementById('msg').innerText = "ههههه حظك مكسر!";
+            } else if (win.type === 'normal') {
+                playSound('normal');
+                document.getElementById('msg').innerText = "Easy! مبروك";
+            } else {
+                playSound('epic');
+                document.getElementById('dance').style.display = 'block';
+                document.getElementById('msg').innerText = "كفوووو! أسطوووري!";
+            }
+        }
+
+        function finishTurn() {
+            // إعادة كل شيء للحالة الأصلية ليتمكن من الشراء مرة أخرى
+            isBlockPurchased = false;
+            document.getElementById('resultArea').style.display = 'none';
+            document.getElementById('dance').style.display = 'none';
+            document.querySelectorAll('.btn-buy').forEach(b => b.disabled = false);
+            document.getElementById('msg').innerText = "";
+
+            // إذا صفر الرصيد نعطيه هدية
+            if (balance < 1) {
+                balance = 10;
+                updateUI();
+                document.getElementById('msg').innerText = "أفلست؟ خذ 10$ من عندنا!";
+            }
+        }
+
+        function updateUI() {
+            document.getElementById('balanceDisplay').innerText = "الرصيد: " + balance + "$";
+        }
+    </script>
+</body>
+</html>
